@@ -66,6 +66,13 @@ configure(allprojects){
 		exclude 'META-INF/*.RSA'
 	}
 
+	// The plain jar has the same file name as the shadow jar but lacks the runtime SDK,
+	// so the package would fail on the Bot Agent. Only ever build the shadow jar.
+	jar {
+		enabled = false
+	}
+	assemble.dependsOn shadowJar
+
 	test {
 		useTestNG() // Ensures Gradle uses TestNG for your tests
 		

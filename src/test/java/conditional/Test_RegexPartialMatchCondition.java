@@ -1,6 +1,7 @@
 package conditional;
 
 import com.automationanywhere.botcommand.conditional.RegexPartialMatchCondition;
+import com.automationanywhere.botcommand.exception.BotCommandException;
 import org.testng.Assert;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
@@ -44,16 +45,46 @@ public class Test_RegexPartialMatchCondition {
         Assert.assertFalse(result, "Expected false when pattern is null");
     }
 
-    @Test(expectedExceptions = IllegalArgumentException.class)
+    @Test(expectedExceptions = BotCommandException.class,
+            expectedExceptionsMessageRegExp = "Invalid regex pattern: '\\[invalid'\\. Error: .*")
     public void testInvalidRegex() {
         condition.validate("input", "[invalid", true);
     }
 
     @Test
-    public void testDefaultMatchCaseWhenNull() {
-        // matchCase is null, should default to true (case-sensitive)
+    public void testMissingMatchCaseIgnoresCase() {
+        // Same as the unticked "Match case" checkbox
         Boolean result = condition.validate("HelloWorld", "helloworld", null);
-        Assert.assertFalse(result, "Expected false when case-sensitive match fails by default");
+        Assert.assertTrue(result, "Expected case to be ignored when matchCase is missing");
+    }
+
+    @Test
+    public void testMatchCaseRejectsDifferentCase() {
+        Boolean result = condition.validate("HelloWorld", "helloworld", true);
+        Assert.assertFalse(result, "Expected no match when only the case differs");
+    }
+
+    @Test
+    public void testAccentedLettersIgnoreCase() {
+        Assert.assertTrue(condition.validate("S\u00C3O PAULO", "s\u00E3o paulo", false));
+        Assert.assertFalse(condition.validate("S\u00C3O PAULO", "s\u00E3o paulo", true));
+    }
+
+    @Test(expectedExceptions = BotCommandException.class,
+            expectedExceptionsMessageRegExp = "Regex pattern is empty\\.")
+    public void testEmptyPattern() {
+        condition.validate("input", "", true);
+    }
+
+    @Test
+    public void testEmptyInput() {
+        Assert.assertTrue(condition.validate("", "^$", true), "Expected an empty input to be matched normally");
+    }
+
+    @Test(expectedExceptions = BotCommandException.class,
+            expectedExceptionsMessageRegExp = "The regex pattern repeats a group too many times.*")
+    public void testStackOverflow() {
+        condition.validate("a".repeat(1_000_000), "(a|b)*c", true);
     }
 
     @Test
