@@ -17,13 +17,15 @@ import static com.automationanywhere.commandsdk.model.DataType.STRING;
 import static com.automationanywhere.commandsdk.model.DataType.BOOLEAN;
 
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
+
+import com.automationanywhere.botcommand.utils.RegexMatching;
 
 import com.automationanywhere.commandsdk.annotations.BotCommand;
 import com.automationanywhere.commandsdk.annotations.CommandPkg;
 import com.automationanywhere.commandsdk.annotations.ConditionTest;
 import com.automationanywhere.commandsdk.annotations.Idx;
 import com.automationanywhere.commandsdk.annotations.Pkg;
+import com.automationanywhere.commandsdk.annotations.rules.NoLogging;
 import com.automationanywhere.commandsdk.annotations.rules.NotEmpty;
 import com.automationanywhere.commandsdk.annotations.rules.VariableType;
 import com.automationanywhere.commandsdk.model.AttributeType;
@@ -47,31 +49,24 @@ public class RegexPartialMatchCondition {
     public Boolean validate(
             @Idx(index = "1", type = AttributeType.TEXT)
             @VariableType(STRING)
-            @Pkg(label = "Input string") @NotEmpty String input, //Input String
+            @Pkg(label = "[[RegexPartialMatchCondition.input.label]]") @NotEmpty @NoLogging String input, //Input String
 
             @Idx(index = "2", type = AttributeType.TEXT)
-            @Pkg(label = "Regex pattern") @NotEmpty String pattern, //RegEx pattern
+            @Pkg(label = "[[RegexPartialMatchCondition.pattern.label]]") @NotEmpty String pattern, //RegEx pattern
 
             @Idx(index = "3", type = AttributeType.CHECKBOX)
             @VariableType(BOOLEAN)
-            @Pkg(label = "Match case", default_value = "false", default_value_type = DataType.BOOLEAN) Boolean matchCase //MatchCase
+            @Pkg(label = "[[RegexPartialMatchCondition.matchCase.label]]", default_value = "false", default_value_type = DataType.BOOLEAN) Boolean matchCase //MatchCase
     ) {
         if (input == null || pattern == null) {
             return false;
         }
 
-        // Default to true if null
-        boolean isCaseSensitive = (matchCase == null) ? true : matchCase;
-
-        int flags = isCaseSensitive ? 0 : Pattern.CASE_INSENSITIVE;
-
-		try {
-    		return Pattern.compile(pattern, flags).matcher(input).find();
-		} catch (PatternSyntaxException e) { //Chatch if RegEx pattern is invalid
-			throw new IllegalArgumentException(
-    			"Invalid regex pattern: '" + pattern + "'. Error: " + e.getMessage()
-			);
-		}
-
+        try {
+            Pattern compiled = RegexMatching.compile(pattern, matchCase);
+            return RegexMatching.matcher(compiled, input).find();
+        } catch (StackOverflowError e) {
+            throw RegexMatching.tooMuchRepetition();
+        }
     }
 }

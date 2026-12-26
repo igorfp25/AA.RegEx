@@ -8,11 +8,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 import com.automationanywhere.botcommand.data.Value;
 import com.automationanywhere.botcommand.data.impl.ListValue;
 import com.automationanywhere.botcommand.data.impl.StringValue;
+import com.automationanywhere.botcommand.utils.RegexMatching;
 
 import com.automationanywhere.commandsdk.annotations.BotCommand;
 import com.automationanywhere.commandsdk.annotations.CommandPkg;
@@ -20,6 +20,7 @@ import com.automationanywhere.commandsdk.annotations.Execute;
 import com.automationanywhere.commandsdk.annotations.Idx;
 import com.automationanywhere.commandsdk.annotations.Pkg;
 
+import com.automationanywhere.commandsdk.annotations.rules.NoLogging;
 import com.automationanywhere.commandsdk.annotations.rules.NotEmpty;
 import com.automationanywhere.commandsdk.annotations.rules.VariableType;
 
@@ -29,9 +30,9 @@ import com.automationanywhere.commandsdk.model.AttributeType;
 @BotCommand
 @CommandPkg(
         name = "extractNamedRegexGroup",
-        label = "Extract named RegEx group",
-        node_label = "Extract RegEx group {{groupName}}",
-        description = "Extracts all matches for a specified named group from a RegEx pattern.",
+        label = "[[extractNamedRegexGroup.label]]",
+        node_label = "[[extractNamedRegexGroup.node_label]]",
+        description = "[[extractNamedRegexGroup.description]]",
         return_required = true,
         return_label = "List of matches",
         return_description = "list of strings",
@@ -49,7 +50,7 @@ public class ExtractNamedRegexGroup {
 
             @Idx(index = "1", type = AttributeType.TEXT)
             @VariableType(STRING)
-            @Pkg(label = "Input string") @NotEmpty String input,
+            @Pkg(label = "Input string") @NotEmpty @NoLogging String input,
 
             @Idx(index = "2", type = AttributeType.TEXT)
             @Pkg(label = "Regex pattern", description = "Must contain named group") @NotEmpty String pattern,
@@ -70,31 +71,24 @@ public class ExtractNamedRegexGroup {
             return output;
         }
 
-        boolean isCaseSensitive = (matchCase == null) ? true : matchCase;
-        int flags = isCaseSensitive ? 0 : Pattern.CASE_INSENSITIVE;
-
         try {
-            Pattern compiled = Pattern.compile(pattern, flags);
-            Matcher matcher = compiled.matcher(input);
+            Pattern compiled = RegexMatching.compile(pattern, matchCase);
+            RegexMatching.requireGroup(pattern, groupName, matchCase);
+            Matcher matcher = RegexMatching.matcher(compiled, input);
 
             while (matcher.find()) {
-                try {
-                    String value = matcher.group(groupName);
+                String value = matcher.group(groupName);
+
+                // null means the group took no part in this match; an empty capture is still a result
+                if (value != null) {
                     results.add(new StringValue(value));
-                } catch (IllegalArgumentException e) {
-                    throw new IllegalArgumentException(
-                            "Group name '" + groupName + "' does not exist in the pattern.", e
-                    );
                 }
             }
-
-            output.set(results);
-            return output;
-
-        } catch (PatternSyntaxException e) {
-            throw new IllegalArgumentException(
-                    "Invalid regex pattern: '" + pattern + "'. Error: " + e.getMessage(), e
-            );
+        } catch (StackOverflowError e) {
+            throw RegexMatching.tooMuchRepetition();
         }
+
+        output.set(results);
+        return output;
     }
 }
