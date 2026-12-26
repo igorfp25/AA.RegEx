@@ -16,9 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: 
       contents: read
-      checks: write
-      actions: read
-      
+
     steps:
       # 3. Checkout Code: Pull your repository source code into the runner
       - name: Checkout Repository
@@ -33,7 +31,9 @@ jobs:
 
       # 5. Setup Gradle: Caches dependencies to speed up future pipeline runs
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic # The open-source cache; the default one has its own terms of use
 
       # 6. Grant Permissions: Ensure the Gradle wrapper script is executable on Linux
       - name: Grant execute permission for Gradle wrapper
@@ -43,9 +43,19 @@ jobs:
       - name: Run Clean Build and ShadowJar
         run: ./gradlew clean build shadowJar
 
+      # The version comes from build.gradle, so a tag that doesn't match it would release the wrong jar
+      - name: Check that the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          expected="Custom.RegEx-${GITHUB_REF_NAME#v}.jar"
+          if [ ! -f "build/libs/$expected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME needs $expected, but the build made: $(ls build/libs). Update the version in build.gradle."
+            exit 1
+          fi
+
       # 8. Publish visual test results
       - name: Publish Test Results
-        uses: dorny/test-reporter@v3
+        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
         if: always() # Ensures this runs even if some tests fail, so you can see the errors
         with:
           name: JUnit Test Results
@@ -63,7 +73,8 @@ jobs:
   # 10. Automatically create a GitHub Release when a tag is pushed
   release:
     needs: build-and-test
-    if: startsWith(github.ref, 'refs/tags/v') # Only runs when you push a version tag
+    # Only runs when you push a version tag, not when you run the workflow by hand on one
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write # Required permission for GitHub Actions to create a release
@@ -74,7 +85,23 @@ jobs:
           name: AA.RegEx-package-jar
           path: build/libs/
 
+      # People may already have installed the published jar, so a changed one needs a new version
+      - name: Stop if this version already has a published jar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>error.txt); then
+            if grep -q '\.jar$' <<< "$assets"; then
+              echo "::error::Release $GITHUB_REF_NAME already has a jar. Publish changes under a new version."
+              exit 1
+            fi
+          elif ! grep -q 'release not found' error.txt; then
+            cat error.txt
+            exit 1
+          fi
+
       - name: Create Release and Upload Jar
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: build/libs/*.jar
+          prerelease: ${{ contains(github.ref_name, '-') }} # e.g. v1.2.0-beta
